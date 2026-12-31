@@ -49,3 +49,51 @@ process.on('SIGHUP', function () {
   conf = config.reloadConfigs();
 });
 ```
+
+## Testing with Jest
+
+Jest keeps its own module registry. Deleting entries from `require.cache`
+in `reloadConfigs()` may leave a JavaScript config file cached in a Jest
+test. To read a fresh value without resetting other modules in your test,
+use [`jest.isolateModules`](https://jestjs.io/docs/jest-object#jestisolatemodulesfn)
+around each load. Read the value inside the callback.
+
+For example, use this `config/default.js` and an empty object (`{}`) in
+`config/test.json` for the test environment:
+
+```js
+module.exports = { label: process.env.CONFIG_LABEL };
+```
+
+Then in your Jest test:
+
+```js
+function readLabel() {
+  let label;
+  jest.isolateModules(() => {
+    const config = require('config-reloadable');
+    label = config().get('label');
+  });
+  return label;
+}
+
+test('reads the current label on each load', () => {
+  const previous = process.env.CONFIG_LABEL;
+  try {
+    process.env.CONFIG_LABEL = 'before';
+    expect(readLabel()).toBe('before');
+    process.env.CONFIG_LABEL = 'after';
+    expect(readLabel()).toBe('after');
+  } finally {
+    if (previous === undefined) {
+      delete process.env.CONFIG_LABEL;
+    } else {
+      process.env.CONFIG_LABEL = previous;
+    }
+  }
+});
+```
+
+This tests how your code reads different configurations. To test the
+Node.js cache eviction itself, run the reload scenario in a separate
+Node.js process, outside Jest's module loader.
